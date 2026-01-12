@@ -1,210 +1,294 @@
-S3 Bucket Creation Script (Bash + AWS CLI)
 
-This project contains a Bash script that automates the creation of an Amazon S3 bucket with the following features:
 
-Dynamically generated globally unique bucket name
+#  AWS Automation Scripts Documentation
 
-Region-aware bucket creation (us-east-1 vs other regions)
+**Project Tag:** `Project=AutomationLab`
+**Region (default):** `eu-north-1`
 
-Bucket versioning enabled
+All scripts use **AWS CLI** and **Bash strict mode** to safely create and clean AWS resources.
 
-File upload to the bucket
+---
 
-Bucket tagging (applied after creation)
+##  Common Requirements (For All Scripts)
 
-Uses IAM permissions only (no public access, no bucket policy)
+Before running any script:
 
-Script Overview
+1. **AWS CLI installed**
 
-The script performs these steps:
+   ```bash
+   aws --version
+   ```
 
-Parse command-line options
+2. **AWS credentials configured**
 
-Validate required inputs
+   ```bash
+   aws configure
+   ```
 
-Create an S3 bucket in the specified region
+3. **Required IAM permissions**
 
-Wait for the bucket to exist
+   * EC2 (instances, security groups, key pairs)
+   * S3 (buckets, objects, versioning, tagging)
+   * SSM (AMI parameter)
 
-Enable bucket versioning
+4. **Bash**
 
-Create a default file if it does not exist
+   * Linux / macOS / WSL recommended
 
-Upload the file to the bucket
+---
 
-Apply tags to the bucket
+#  EC2 INSTANCE CREATION SCRIPT
 
-Bucket names are created using the format:
+##  Purpose
 
-<prefix>-<unix_timestamp>
+Creates an EC2 instance with:
 
+* Latest Amazon Linux 2023 AMI
+* Custom or default VPC
+* Tagged for cleanup automation
+* Key pair auto-created if missing
+
+---
+
+##  Features
+
+* Uses **SSM Parameter Store** to fetch AMI
+* Uses **default VPC** automatically
+* Applies **Project tag**
+* Waits until instance is running
+
+---
+
+##  Usage
+
+```bash
+bash create_ec2.sh --key-name mykey
+```
+
+### Optional parameters
+
+```bash
+--region eu-north-1
+--instance-type t3.micro
+--vpc-id vpc-xxxx
+```
+
+---
+
+## Tags Applied
+
+```text
+Project=AutomationLab
+```
+
+---
+
+## Output
+
+* Instance ID
+* Public IP
+* VPC ID
+* Subnet ID
+
+---
+
+# SECURITY GROUP CREATION SCRIPT
+
+## Purpose
+
+Creates or reuses a security group with:
+
+* SSH (22) access
+* HTTP (80) access
+* Tagged for cleanup
+
+---
+
+##  Features
+
+* Idempotent (won’t recreate existing SG)
+* Automatically applies ingress rules
+* Uses AWS-recommended tagging format
+
+---
+
+##  Usage
+
+```bash
+bash create_sg.sh
+```
+
+### Optional parameters
+
+```bash
+--name AutomationLab
+--description "DevOps Security Group"
+--region eu-north-1
+```
+
+---
+
+##  Ingress Rules
+
+| Port | Protocol | Source    |
+| ---- | -------- | --------- |
+| 22   | TCP      | 0.0.0.0/0 |
+| 80   | TCP      | 0.0.0.0/0 |
+
+---
+
+## Tags Applied
+
+```text
+Project=AutomationLab
+```
+
+---
+
+#  S3 BUCKET CREATION SCRIPT
+
+##  Purpose
+
+Creates a uniquely named S3 bucket with:
+
+* Versioning enabled
+* Project tagging
+* File upload automation
+
+---
+
+##  Features
+
+* Region-aware bucket creation
+* Handles `us-east-1` special case
+* Auto-creates upload file if missing
+* Safe tagging for cleanup
+
+---
+
+##  Usage
+
+```bash
+bash create_s3.sh -p mybucket
+```
+
+### Optional parameters
+
+```bash
+-r eu-north-1
+-f welcome.txt
+```
+
+---
+
+##  Bucket Naming
+
+```text
+<prefix>-<timestamp>
+```
 
 Example:
 
-myfirsts3bucket-1768213898
+```text
+mybucket-1768213898
+```
 
-Prerequisites
-1. AWS Account
+---
 
-You need an AWS account with an IAM user (not root) to run the script.
+## Tags Applied
 
-2. AWS CLI
+```text
+Project=AutomationLab
+```
 
-AWS CLI v2 is recommended.
+---
 
-aws --version
+##  Bucket Configuration
 
+*  Versioning enabled
+*  File uploaded to root
+* No public access (secure by default)
 
-Install instructions:
-https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html
+---
 
-3. Configure AWS CLI
+#  CLEANUP RESOURCES SCRIPT
 
-Configure credentials for the IAM user:
+##  Purpose
 
-aws configure
+Safely deletes **only** resources created by these scripts using **tags**.
 
+---
 
-Provide:
+##  Safety Principle
 
-AWS Access Key ID
+> **Only resources with `Project=AutomationLab` are deleted**
 
-AWS Secret Access Key
+No tags → no deletion 
 
-Default region (e.g. eu-north-1)
+---
 
-Output format (json)
+##  Resources Cleaned
 
-Required IAM Permissions
+| Resource        | Method                  |
+| --------------- | ----------------------- |
+| EC2 Instances   | `terminate-instances`   |
+| Security Groups | `delete-security-group` |
+| S3 Buckets      | Version-aware deletion  |
 
-The IAM user running the script must have the following permissions:
+---
 
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:CreateBucket",
-        "s3:ListBucket",
-        "s3:GetBucketLocation",
-        "s3:PutBucketVersioning",
-        "s3:PutObject",
-        "s3:GetObject",
-        "s3:PutBucketTagging"
-      ],
-      "Resource": [
-        "arn:aws:s3:::myfirsts3bucket-*",
-        "arn:aws:s3:::myfirsts3bucket-*/*"
-      ]
-    }
-  ]
-}
+##  Usage
 
+```bash
+./cleanup_resources.sh
+```
 
-No bucket policy is required
-Block Public Access can remain enabled
+No parameters required.
 
-Script Usage
-Syntax
-./create_s3_bucket.sh -p <bucket_prefix> [-r region] [-f file]
+---
 
-Options
-Option	Description	Required	Default
--p	Bucket name prefix	 Yes	—
--r	AWS region	 No	eu-north-1
--f	File to upload	 No	welcome.txt
--h	Show usage help	 No	—
-Example
-./create_s3_bucket.sh -p myfirsts3bucket -r eu-north-1 -f welcome.txt
+##  S3 Cleanup Logic (Important)
 
-Region Handling Logic
+Because versioning is enabled:
 
-If region is us-east-1, the bucket is created without LocationConstraint
+1. Deletes **all object versions**
+2. Deletes **delete markers**
+3. Deletes the bucket
 
-For all other regions, LocationConstraint is required
+Prevents AWS error:
 
-This logic is handled automatically by the script.
+```text
+BucketNotEmpty
+```
 
-Versioning
+---
 
-Bucket versioning is enabled using:
+## Filtering Logic
 
-aws s3api put-bucket-versioning
+```bash
+--filters Name=tag:Project,Values=AutomationLab
+```
 
+This ensures:
 
-The script waits until the bucket exists before enabling versioning to avoid consistency issues.
+* Safe deletion
+* No accidental resource loss
 
-File Upload Behavior
+---
 
-If the specified file does not exist, the script:
+#  Bash Safety Standards Used
 
-Creates a default file
+All scripts use:
 
-Writes:
-
-welcome to s3 bucket
-
-
-The file is then uploaded to the root of the bucket
-
-Tagging Behavior (Important)
-
-Amazon S3 does not support tagging at bucket creation time.
-
-Tags are applied after creation using:
-
-aws s3api put-bucket-tagging
-
-
-Example tags:
-
-Environment=Dev
-
-Owner=Rodrigue
-
-Security Notes
-
-Buckets are private by default
-
-Block Public Access remains enabled
-
-No "Principal": "*" policies are used
-
-Access is controlled entirely through IAM
-
-Troubleshooting
-Bucket not created
-
-Ensure bucket name prefix is unique
-
-Check IAM permissions
-
-Verify region configuration
-
-AccessDenied errors
-
-Confirm IAM user has required permissions
-
-Ensure you are not applying public bucket policies
-
-Tagging fails
-
-Verify s3:PutBucketTagging permission
-
-Cleanup
-
-To delete the bucket and all objects:
-
-aws s3 rb s3://<bucket-name> --force
-
-Notes
-
-The script uses:
-
+```bash
 set -euo pipefail
+```
+
+| Flag          | Meaning                      |
+| ------------- | ---------------------------- |
+| `-e`          | Exit on error                |
+| `-u`          | Fail on unset variables      |
+| `-o pipefail` | Fail on piped command errors |
 
 
-which means it will stop immediately on errors.
 
-AWS CLI region mismatches are a common source of issues.
